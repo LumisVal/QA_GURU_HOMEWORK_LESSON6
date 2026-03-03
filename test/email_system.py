@@ -1,3 +1,4 @@
+from datetime import date
 
 def normalize_addresses(value: str) -> str:
     """
@@ -5,48 +6,60 @@ def normalize_addresses(value: str) -> str:
     """
     return value.strip().lower()
 
+
 def add_short_body(email: dict) -> dict:
     """
     Возвращает email с новым ключом email["short_body"] —
     первые 10 символов тела письма + "...".
     """
-    email["short_body"] = email["body"][0:10] + "..."
+    email["short_body"] = email["body"][:10] + "..."
     return email
+
 
 def clean_body_text(body: str) -> str:
     """
-    Заменяет табы и переводы строк на пробелы.
+    Заменяет табы и переводы строк на пробелы, удаляет лишние пробелы (двойные, в начале/конце).
     """
-    return body.replace("\t", " ").replace("\n", " ")
+    body = body.replace("\t", " ").replace("\n", " ")
+    body = " ".join(body.split())          # убирает множественные пробелы
+    return body.strip()
+
 
 def build_sent_text(email: dict) -> str:
     """
     Формирует текст письма в формате:
-
     Кому: {to}, от {from}
     Тема: {subject}, дата {date}
     {clean_body}
     """
-    return f"""Кому;{email["recipient"] } , от {email["masked_sender"]}
+
+    return f"""Кому:{email["recipient"]} , от {email["masked_sender"]}
     Тема: {email["subject"]}, дата {email["date"]}
     {email["short_body"]}"""
 
-def check_empty_fields(subject: str, body:str) -> tuple[bool, bool]:
+
+def check_empty_fields(subject: str, body: str) -> tuple[bool, bool]:
     """
     Возвращает кортеж (is_subject_empty, is_body_empty).
     True, если поле пустое.
     """
     is_subject_empty = (subject.strip() == "")
     is_body_empty = (body.strip() == "")
-    return (is_subject_empty, is_body_empty)
+    # убраны лишние скобки
+    return is_subject_empty, is_body_empty
 
-def mask_sender_email (login: str, domain: str) -> str:
+
+def mask_sender_email(login: str, domain: str) -> str:
     """
     Возвращает маску email: первые 2 символа логина + "***@" + домен.
     """
-    prefix = login[:2] if len(login) >= 2 else login
-    return f"{prefix}***@{domain}"
+    # убрана лишняя проверка длины, login[:2] работает корректно для любой строки
+    # переименовано login_part вместо prefix
+    login_part = login[:2]
+    return f"{login_part}***@{domain}"
 
+
+# тестовые данные (оставлены без изменений)
 test_emails = [
     "user@gmail.com",
     "admin@company.ru",
@@ -67,15 +80,30 @@ test_emails = [
     "   ",
 ]
 
+
 def get_correct_email(email_list: list[str]) -> list[str]:
     """
-    Возвращает список корректных email.
+    Возвращает список корректных email (нормализованных).
+    Корректным считается email, содержащий ровно один '@', непустые логин и домен,
+    домен содержит хотя бы одну точку и оканчивается на .ru/.com/.net/.org.
     """
     correct_email = []
+    allowed_domains = ('.ru', '.com', '.net', '.org')
     for email in email_list:
-        if "@" in email and email.strip().lower().endswith(('.ru','.com','.net','.org')):
-            correct_email.append(email)
+        email_clean = email.strip().lower()
+        # обязательно наличие '@' и ровно один @
+        if email_clean.count('@') != 1:
+            continue
+        login, domain = email_clean.split('@')
+        # логин и домен не должны быть пустыми
+        if not login or not domain:
+            continue
+        # домен должен содержать точку и иметь допустимое окончание
+        if '.' not in domain or not domain.endswith(allowed_domains):
+            continue
+        correct_email.append(email_clean)
     return correct_email
+
 
 def create_email(sender: str, recipient: str, subject: str, body: str) -> dict:
     """
@@ -89,8 +117,10 @@ def add_send_date(email: dict) -> dict:
     """
     Возвращает email с добавленным ключом email["date"] — текущая дата в формате YYYY-MM-DD.
     """
-    email["date"] = email["date"].strftime("%Y-%m-%d")
+    # исправлено: используем date.today() для получения текущей даты
+    email["date"] = date.today().strftime("%Y-%m-%d")
     return email
+
 
 def extract_login_domain(address: str) -> tuple[str, str]:
     """
@@ -100,35 +130,40 @@ def extract_login_domain(address: str) -> tuple[str, str]:
     login, domain = address.split("@")
     return login, domain
 
+
 def sender_email(recipient_list: list[str], subject: str, message: str, *, sender="default@study.com",
-                 correct_recipients_emails=None, emails_list=None) -> list[dict]:
-    email_list = []
+                 emails_list=None) -> list[dict]:
+    """
+    Формирует список писем для рассылки.
+    Возвращает список словарей с полной информацией о каждом письме.
+    """
+    # если передан внешний список, используем его, иначе создаём новый
+    result = [] if emails_list is None else emails_list
 
+    # пустой список получателей → сразу возвращаем пустой результат
     if not recipient_list:
-        return email_list
+        return result
 
-
+    # получаем список корректных адресов получателей
     correct_recipient_emails = get_correct_email(recipient_list)
+    # получаем нормализованный адрес отправителя, если он корректен
+    normalized_sender_list = get_correct_email([sender])
+    if not normalized_sender_list or not correct_recipient_emails:
+        return result
+    normalized_sender = normalized_sender_list[0]
 
-    if not get_correct_email([sender]) or not correct_recipient_emails:
-        return email_list
+    # удаляем дубликаты получателей и исключаем самого отправителя
+    unique_recipients = list(set(correct_recipient_emails))
+    if normalized_sender in unique_recipients:
+        unique_recipients.remove(normalized_sender)
+    cleaned_recipients_list = unique_recipients
 
-    cleaned_recipients_list = [
-        recipient for recipient in correct_recipients_emails
-        if recipient != sender
-    ]
-
+    # очищаем тему и тело письма
     cleaned_subject_text = clean_body_text(subject)
     cleaned_message_text = clean_body_text(message)
 
-    normalized_recipients = [
-        normalize_addresses(recipient)
-        for recipient in cleaned_recipients_list
-    ]
-
-    normalized_sender = normalize_addresses(sender)
-
-    for recipient in normalized_recipients:
+    # для каждого получателя формируем письмо
+    for recipient in cleaned_recipients_list:
         email = create_email(
             normalized_sender,
             recipient,
@@ -143,6 +178,6 @@ def sender_email(recipient_list: list[str], subject: str, message: str, *, sende
         add_short_body(email)
         email["sent_text"] = build_sent_text(email)
 
-        emails_list.append(email)
+        result.append(email)
 
-    return emails_list
+    return result
