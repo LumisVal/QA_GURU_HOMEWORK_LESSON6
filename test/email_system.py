@@ -85,23 +85,30 @@ def get_correct_email(email_list: list[str]) -> list[str]:
     """
     Возвращает список корректных email (нормализованных).
     Корректным считается email, содержащий ровно один '@', непустые логин и домен,
-    домен содержит хотя бы одну точку и оканчивается на .ru/.com/.net/.org.
+    домен должен состоять из непустых частей (разделитель точка) и оканчиваться
+    на .ru, .com или .net.
     """
     correct_email = []
-    allowed_domains = ('.ru', '.com', '.net', '.org')
+    allowed_domains = ('.ru', '.com', '.net')  # .org исключён
+
     for email in email_list:
         email_clean = email.strip().lower()
-        # обязательно наличие '@' и ровно один @
         if email_clean.count('@') != 1:
             continue
         login, domain = email_clean.split('@')
-        # логин и домен не должны быть пустыми
         if not login or not domain:
             continue
-        # домен должен содержать точку и иметь допустимое окончание
-        if '.' not in domain or not domain.endswith(allowed_domains):
+
+        # Проверка, что все части домена не пустые (например, .com не подходит)
+        parts = domain.split('.')
+        if any(part == '' for part in parts):
             continue
+
+        if not domain.endswith(allowed_domains):
+            continue
+
         correct_email.append(email_clean)
+
     return correct_email
 
 
